@@ -3861,38 +3861,51 @@ hoagApiRequest('logout', {
         hoagApiRequest('action',{method:'adminAddOutsourceLab',args:[outsourceAdminToken(),lab]}).then(function(result){if(!result||result.ok===false)throw new Error(result&&result.error||'Unable to add laboratory.');mergeOutsourceCatalog(result);renderOutsourceLabs(lab);populateOutsourceTests('');renderOutsourceAdminCatalog();renderOutsourceAdminTestLabOptions();input.value='';setOutsourceAdminMessage('Laboratory added successfully.');}).catch(function(error){setOutsourceAdminMessage(error&&error.message?error.message:'Unable to add laboratory.',true);});
       }
       function addOutsourceAdminTest(){
-        if(!outsourceAdminAllowed())return;var lab=$('outsourceAdminTestLab'),input=$('outsourceAdminTestInput'),name=String(input&&input.value||'').trim();if(!lab||!lab.value){setOutsourceAdminMessage('Select a laboratory first.',true);return;}if(!name){setOutsourceAdminMessage('Test name is required.',true);return;}
+        if(!outsourceAdminAllowed())return;
+        var lab=$('outsourceAdminTestLab'),input=$('outsourceAdminTestInput');
+        var selectedLab=String(lab&&lab.value||'').trim();
+        var name=String(input&&input.value||'').replace(/\s+/g,' ').trim();
+        if(!selectedLab){setOutsourceAdminMessage('Select a laboratory first.',true);return;}
+        if(!name){setOutsourceAdminMessage('Test name is required.',true);return;}
         setOutsourceAdminMessage('Adding test...');
-        var addedLab=canonicalOutsourceLabName(lab.value);
-        hoagApiRequest('action',{method:'adminAddOutsourceTest',args:[outsourceAdminToken(),addedLab,name]}).then(function(result){
+        hoagApiRequest('action',{method:'adminAddOutsourceTest',args:[outsourceAdminToken(),selectedLab,name]}).then(function(result){
           if(!result||result.ok===false)throw new Error(result&&result.error||'Unable to add test.');
+
+          /* The API returns the complete updated catalog. Merge it first so the
+             newly-added test is available to the main Outsource form immediately. */
           mergeOutsourceCatalog(result);
 
-          /* Keep the current lab if one is already selected. If the form has no
-             lab selected, select the lab that was just edited so the newly added
-             test is immediately visible in the Test / Investigation dropdown. */
-          var osLab=$('osLab');
-          var currentLab=osLab?String(osLab.value||'').trim():'';
-          var targetLab=currentLab||addedLab;
-          renderOutsourceLabs(targetLab);
-          if(osLab&&targetLab){
-            var canonical=Object.keys(OUTSOURCE_TEST_CATALOG).find(function(k){return k.toUpperCase()===canonicalOutsourceLabName(targetLab).toUpperCase();});
-            if(canonical)osLab.value=canonical;
-          }
-          populateOutsourceTests('');
+          /* Always switch the main form to the same laboratory used in the
+             Admin dialog. The previous implementation kept whatever lab was
+             already selected in the main form, which made a successful new test
+             appear to be missing when a different lab (or no lab) was selected. */
+          var mainLab=$('osLab');
+          var canonicalLab=canonicalOutsourceLabName(selectedLab);
+          renderOutsourceLabs(canonicalLab);
+          if(mainLab)mainLab.value=canonicalLab;
 
-          /* The Outsource selects use a custom neumorphic trigger. Refresh it
-             after rebuilding the native select options so the visible dropdown
-             always reflects the latest catalog. */
-          if(window.outsourceInitNeumorphicDropdowns){
-            window.setTimeout(window.outsourceInitNeumorphicDropdowns,0);
-          }
+          /* Keep the newly-added test selected so the user can see it in the
+             dropdown immediately. */
+          populateOutsourceTests(name);
 
           renderOutsourceAdminCatalog();
           renderOutsourceAdminTestLabOptions();
-          input.value='';
+          if(lab){
+            var adminLabs=Object.keys(OUTSOURCE_TEST_CATALOG);
+            var adminCanonical=adminLabs.find(function(x){return x.toUpperCase()===canonicalLab.toUpperCase();});
+            if(adminCanonical)lab.value=adminCanonical;
+          }
+          if(input)input.value='';
           setOutsourceAdminMessage('Test added successfully.');
-        }).catch(function(error){setOutsourceAdminMessage(error&&error.message?error.message:'Unable to add test.',true);});
+
+          /* Re-sync the visible custom dropdown trigger/menu after the native
+             select options were rebuilt. */
+          if(typeof window.outsourceInitNeumorphicDropdowns==='function'){
+            window.outsourceInitNeumorphicDropdowns();
+          }
+        }).catch(function(error){
+          setOutsourceAdminMessage(error&&error.message?error.message:'Unable to add test.',true);
+        });
       }
       function addOutsourceAdminRejectReason(){
         if(!outsourceAdminAllowed())return;
