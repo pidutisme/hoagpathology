@@ -3863,7 +3863,36 @@ hoagApiRequest('logout', {
       function addOutsourceAdminTest(){
         if(!outsourceAdminAllowed())return;var lab=$('outsourceAdminTestLab'),input=$('outsourceAdminTestInput'),name=String(input&&input.value||'').trim();if(!lab||!lab.value){setOutsourceAdminMessage('Select a laboratory first.',true);return;}if(!name){setOutsourceAdminMessage('Test name is required.',true);return;}
         setOutsourceAdminMessage('Adding test...');
-        hoagApiRequest('action',{method:'adminAddOutsourceTest',args:[outsourceAdminToken(),lab.value,name]}).then(function(result){if(!result||result.ok===false)throw new Error(result&&result.error||'Unable to add test.');mergeOutsourceCatalog(result);renderOutsourceLabs($('osLab')?$('osLab').value:'');populateOutsourceTests('');renderOutsourceAdminCatalog();input.value='';setOutsourceAdminMessage('Test added successfully.');}).catch(function(error){setOutsourceAdminMessage(error&&error.message?error.message:'Unable to add test.',true);});
+        var addedLab=canonicalOutsourceLabName(lab.value);
+        hoagApiRequest('action',{method:'adminAddOutsourceTest',args:[outsourceAdminToken(),addedLab,name]}).then(function(result){
+          if(!result||result.ok===false)throw new Error(result&&result.error||'Unable to add test.');
+          mergeOutsourceCatalog(result);
+
+          /* Keep the current lab if one is already selected. If the form has no
+             lab selected, select the lab that was just edited so the newly added
+             test is immediately visible in the Test / Investigation dropdown. */
+          var osLab=$('osLab');
+          var currentLab=osLab?String(osLab.value||'').trim():'';
+          var targetLab=currentLab||addedLab;
+          renderOutsourceLabs(targetLab);
+          if(osLab&&targetLab){
+            var canonical=Object.keys(OUTSOURCE_TEST_CATALOG).find(function(k){return k.toUpperCase()===canonicalOutsourceLabName(targetLab).toUpperCase();});
+            if(canonical)osLab.value=canonical;
+          }
+          populateOutsourceTests('');
+
+          /* The Outsource selects use a custom neumorphic trigger. Refresh it
+             after rebuilding the native select options so the visible dropdown
+             always reflects the latest catalog. */
+          if(window.outsourceInitNeumorphicDropdowns){
+            window.setTimeout(window.outsourceInitNeumorphicDropdowns,0);
+          }
+
+          renderOutsourceAdminCatalog();
+          renderOutsourceAdminTestLabOptions();
+          input.value='';
+          setOutsourceAdminMessage('Test added successfully.');
+        }).catch(function(error){setOutsourceAdminMessage(error&&error.message?error.message:'Unable to add test.',true);});
       }
       function addOutsourceAdminRejectReason(){
         if(!outsourceAdminAllowed())return;
