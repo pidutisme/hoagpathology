@@ -11851,9 +11851,6 @@ function exportMonthlySchedulePdfs() {
       var currentEditId = '';
       var selectedYear = currentYear;
       var transfusionRows = [];
-      var transfusionCacheKey = 'labAppTransfusionV1';
-      function saveTransfusionCache(){try{safeStorageSet(transfusionCacheKey,JSON.stringify({rows:transfusionRows,at:new Date().toISOString()}));}catch(e){}}
-      function loadTransfusionCache(){var raw=safeStorageGet(transfusionCacheKey);if(!raw)return false;var parsed=safeParse(raw);if(!parsed||!Array.isArray(parsed.rows))return false;transfusionRows=parsed.rows;return true;}
       function esc(v){
         if(window.LabAppUtils&&typeof window.LabAppUtils.escapeHtml==='function')return window.LabAppUtils.escapeHtml(v);
         return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});
@@ -11916,7 +11913,6 @@ function exportMonthlySchedulePdfs() {
             more=!stop;
           }
           transfusionRows=rows;
-          saveTransfusionCache();
           renderYears(rows);
           renderRows();
           return rows;
@@ -11973,8 +11969,7 @@ function exportMonthlySchedulePdfs() {
                 delBtn.disabled=true;
                 requestTransfusion('DELETE',{recordId:row.id,expectedVersion:Number(row.version||1)}).then(function(){
                   transfusionRows=transfusionRows.filter(function(item){return String(item.id)!==String(row.id);});
-                  saveTransfusionCache();
-                  renderRows();
+                          renderRows();
                   if(typeof setSystemToast==='function')setSystemToast('TRANSFUSION DELETED','The transfusion record was deleted.',2400);
                 }).catch(function(error){
                   delBtn.disabled=false;
@@ -12028,7 +12023,7 @@ function exportMonthlySchedulePdfs() {
           var result=await requestTransfusion('PATCH',{record:row,expectedVersion:Number(modal.dataset.expectedVersion||r.version||1)});
           if(!result||!result.record)throw new Error('Transfusion update was not confirmed by the server.');
           var idx=transfusionRows.findIndex(function(x){return String(x.id)===String(r.id);});if(idx>=0)transfusionRows[idx]=result.record;
-          saveTransfusionCache();renderRows();modal.hidden=true;
+          renderRows();modal.hidden=true;
         }catch(error){window.alert(error&&error.message?error.message:'Unable to save transfusion details.');}
         finally{if(btn){btn.disabled=false;btn.textContent='SAVE CHANGES';}}
       }
@@ -12058,7 +12053,6 @@ function exportMonthlySchedulePdfs() {
           var saved=result.record;
           var index=transfusionRows.findIndex(function(item){return String(item.id)===recordId;});
           if(index>=0)transfusionRows[index]=saved;else transfusionRows.push(saved);
-          saveTransfusionCache();
           clearForm();renderRows();
         }catch(err){window.alert(err&&err.message?err.message:'Unable to save transfusion record.');}
         finally{isSavingTransfusion=false;if(saveBtn){saveBtn.disabled=false;saveBtn.textContent=currentEditId?'SAVE CHANGES':'REGISTER TRANSFUSION';}}
@@ -12082,6 +12076,20 @@ function exportMonthlySchedulePdfs() {
         if(typeof window.outsourceInitNeumorphicDropdowns==='function')window.outsourceInitNeumorphicDropdowns();
         renderRows();
       }
+      var lastTransfusionRefreshAt=0;
+      function refreshTransfusionIfVisible(){
+        var page=document.getElementById('moduleYears');
+        if(!page||!page.classList.contains('active')||currentEditId||isSavingTransfusion)return;
+        var now=Date.now();
+        if(now-lastTransfusionRefreshAt<10000)return;
+        lastTransfusionRefreshAt=now;
+        loadTransfusionRecords().catch(function(error){console.warn('Transfusion refresh failed:',error&&error.message?error.message:error);});
+      }
+      if(!window.__transfusionSyncBound){
+        window.__transfusionSyncBound=true;
+        window.addEventListener('focus',refreshTransfusionIfVisible);
+        document.addEventListener('visibilitychange',function(){if(!document.hidden)refreshTransfusionIfVisible();});
+      }
       function open(year){
         if(typeof canAccessModule==='function' && !canAccessModule('TRANSFUSION')){
           if(typeof showNoAccessModal==='function')showNoAccessModal('TRANSFUSION');
@@ -12090,7 +12098,9 @@ function exportMonthlySchedulePdfs() {
         var active=document.querySelector('.page.active');if(active)active.classList.remove('active');
         var nav=document.querySelector('.nav-btn.active');if(nav)nav.classList.remove('active');
         var page=document.getElementById('moduleYears');if(page){page.classList.add('active');if(typeof Router!=='undefined'&&Router.renderBackButton)Router.renderBackButton('moduleYears');if(typeof Router!=='undefined'&&Router.rememberPage)Router.rememberPage('moduleYears');}
-        loadTransfusionCache();
+        /* Server is the single source of truth. Never paint per-browser cached
+         * transfusion rows because different users/browsers can have different
+         * localStorage snapshots. */
         render(year);
         loadTransfusionRecords().catch(function(error){
           console.warn('Transfusion records failed to load:',error&&error.message?error.message:error);
